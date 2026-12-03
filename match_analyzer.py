@@ -16,6 +16,8 @@ from dotenv import load_dotenv
 from fetcher import fetch_articles
 from researcher import search_articles
 from synthesizer import (
+    MODEL,
+    MODEL_EXTRA_BODY,
     GeneratedArticle,
     PLAYER_NAMES_GUIDE,
     _extract_seo_meta,
@@ -23,6 +25,7 @@ from synthesizer import (
     build_club_facts_text,
     check_title_ctr_risk,
     is_too_short,
+    response_text,
 )
 
 load_dotenv()
@@ -32,7 +35,6 @@ _SSL_VERIFY = os.environ.get("SSL_VERIFY", "true").lower() != "false"
 FOOTBALL_DATA_BASE = "https://api.football-data.org/v4"
 PL_ID = "PL"
 MAN_UNITED_ID = 66
-MODEL = "claude-sonnet-4-6"
 
 
 def _fd_headers() -> dict:
@@ -331,12 +333,13 @@ def generate_analysis_article(
 
     response = client.messages.create(
         model=MODEL,
+        extra_body=MODEL_EXTRA_BODY,
         max_tokens=4096,
         system=[{"type": "text", "text": ANALYSIS_SYSTEM_PROMPT, "cache_control": {"type": "ephemeral"}}],
         messages=[{"role": "user", "content": user_message}],
     )
 
-    content = response.content[0].text
+    content = response_text(response)
     content, meta_description = _extract_seo_meta(content)
     title = _extract_title(content)
 
@@ -483,12 +486,13 @@ def generate_preview_article(
 
     response = client.messages.create(
         model=MODEL,
+        extra_body=MODEL_EXTRA_BODY,
         max_tokens=4096,
         system=[{"type": "text", "text": PREVIEW_SYSTEM_PROMPT, "cache_control": {"type": "ephemeral"}}],
         messages=[{"role": "user", "content": user_message}],
     )
 
-    content = response.content[0].text
+    content = response_text(response)
     content, meta_description = _extract_seo_meta(content)
     title = _extract_title(content)
 

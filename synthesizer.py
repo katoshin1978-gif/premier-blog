@@ -1,6 +1,6 @@
 """
 統合記事生成モジュール
-Anthropic Claude API (claude-opus-4-7) で複数記事を統合し日本語記事を生成
+Anthropic Claude API (claude-sonnet-5-5) で複数記事を統合し日本語記事を生成
 """
 
 import os
@@ -18,7 +18,15 @@ from researcher import SearchResult
 
 load_dotenv()
 
-MODEL = "claude-sonnet-4-6"
+MODEL = "claude-sonnet-5-5"
+# Sonnet 5.5 は思考が標準でオン。記事生成には不要で出力トークン（料金）が増えるだけなので切る。
+# 古いSDK(0.x)の型定義に between_tools が無いため extra_body で送る
+MODEL_EXTRA_BODY = {"thinking": {"type": "between_tools"}}
+
+
+def response_text(response) -> str:
+    """応答から text ブロックだけを連結して返す（先頭が thinking ブロックの場合や拒否で空の場合に備える）"""
+    return "".join(b.text for b in response.content if getattr(b, "type", None) == "text")
 # 企業プロキシ環境など SSL 検証が通らない場合は .env で SSL_VERIFY=false を設定
 _SSL_VERIFY = os.environ.get("SSL_VERIFY", "true").lower() != "false"
 MAX_QUOTE_WORDS = 100
@@ -478,6 +486,7 @@ def generate_article(
     # プロンプトキャッシュを活用（system promptをキャッシュ）
     response = client.messages.create(
         model=MODEL,
+        extra_body=MODEL_EXTRA_BODY,
         max_tokens=8000,
         system=[
             {
@@ -489,7 +498,7 @@ def generate_article(
         messages=[{"role": "user", "content": user_message}],
     )
 
-    content = response.content[0].text
+    content = response_text(response)
     content = _remove_meta_comments(content)
     content, meta_description = _extract_seo_meta(content)
     content = _normalize_player_names(content)
@@ -646,12 +655,13 @@ def generate_update_article(
     )
     response = client.messages.create(
         model=MODEL,
+        extra_body=MODEL_EXTRA_BODY,
         max_tokens=8000,
         system=[{"type": "text", "text": SYSTEM_PROMPT, "cache_control": {"type": "ephemeral"}}],
         messages=[{"role": "user", "content": user_message}],
     )
 
-    content = response.content[0].text
+    content = response_text(response)
     # 判定理由を書いてから末尾に判定語を出すことがあるため、先頭一致ではなく含有で判定する
     # （記事本文を書いた場合は冒頭に「# タイトル」があるので、それが無い応答のみ対象）
     has_title_line = re.search(r"^# ", content, flags=re.MULTILINE) is not None

@@ -97,4 +97,4 @@ topic_finder → researcher → fetcher → synthesizer → publisher
 
 ## Model
 
-`synthesizer.py` と `match_analyzer.py` の `MODEL = "claude-sonnet-4-6"` がハードコードされている。変更する場合はここを直接編集。
+`synthesizer.py` の `MODEL = "claude-sonnet-5-5"` がハードコードされている（`match_analyzer.py`・`rumor_roundup.py` もこれを import）。Sonnet 5.5 は思考が標準オンのため `MODEL_EXTRA_BODY`（`thinking: between_tools`）で切っている。変更する場合はここを直接編集。

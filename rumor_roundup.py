@@ -19,6 +19,7 @@ from publisher import fetch_post_for_update, html_to_markdown_for_update, publis
 from researcher import search_articles
 from synthesizer import (
     MODEL,
+    MODEL_EXTRA_BODY,
     PLAYER_NAMES_GUIDE,
     _SSL_VERIFY,
     GeneratedArticle,
@@ -29,6 +30,7 @@ from synthesizer import (
     build_source_context,
     is_too_short,
     load_config,
+    response_text,
 )
 
 # 噂まとめに使う最低ソース数（1媒体だけの噂一覧にしない）
@@ -252,6 +254,7 @@ def _fix_returned_players(
         return content
     check = client.messages.create(
         model=MODEL,
+        extra_body=MODEL_EXTRA_BODY,
         max_tokens=1500,
         messages=[{"role": "user", "content": (
             "次の「負傷・離脱中の選手」に載っている選手のうち、負傷・離脱が報じられた後の試合で出場した、"
@@ -264,13 +267,14 @@ def _fix_returned_players(
             f"--- 負傷・離脱中の選手 ---\n{m.group(1)}\n\n--- ソース ---\n{source_context}"
         )}],
     )
-    lines = [l for l in check.content[0].text.strip().splitlines() if l.strip()]
+    lines = [l for l in response_text(check).strip().splitlines() if l.strip()]
     found = lines[-1].strip() if lines else ""
     if not found or "NONE" in found:
         return content
     print(f"[rumor] {club_name}: 負傷中としていた選手に出場・ベンチ入りの記録あり → 書き直し\n{found}")
     fixed = client.messages.create(
         model=MODEL,
+        extra_body=MODEL_EXTRA_BODY,
         max_tokens=10000,
         system=[{"type": "text", "text": k["system_prompt"], "cache_control": {"type": "ephemeral"}}],
         messages=[
@@ -284,7 +288,7 @@ def _fix_returned_players(
             )},
         ],
     )
-    text = fixed.content[0].text
+    text = response_text(fixed)
     return text if re.search(r"^# ", text, flags=re.MULTILINE) else content
 
 
@@ -332,11 +336,12 @@ def generate_rumor_article(
     client = anthropic.Anthropic(api_key=os.environ["ANTHROPIC_API_KEY"], http_client=http_client)
     response = client.messages.create(
         model=MODEL,
+        extra_body=MODEL_EXTRA_BODY,
         max_tokens=10000,
         system=[{"type": "text", "text": k["system_prompt"], "cache_control": {"type": "ephemeral"}}],
         messages=[{"role": "user", "content": user_message}],
     )
-    content = response.content[0].text
+    content = response_text(response)
     has_title_line = re.search(r"^# ", content, flags=re.MULTILINE) is not None
     if "SKIP_NO_NEW_FACTS" in content and not has_title_line:
         print(f"[rumor] {club['name']}: 新しい動きなし → 更新しない")
