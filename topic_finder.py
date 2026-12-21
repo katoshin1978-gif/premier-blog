@@ -984,7 +984,10 @@ def _fetch_mu_squad_players(fallback: list[str]) -> list[str]:
         import requests as _req
         r = _req.get(
             "https://r.jina.ai/https://www.transfermarkt.com/manchester-united-fc/kader/verein/985",
-            headers={"Accept": "text/plain"},
+            headers={"Accept": "text/plain", **(
+                {"Authorization": f"Bearer {os.environ['JINA_API_KEY'].strip()}"}
+                if os.environ.get("JINA_API_KEY", "").strip() else {}
+            )},
             verify=_SSL_VERIFY,
             timeout=15,
         )

@@ -13,6 +13,10 @@ from dotenv import load_dotenv
 load_dotenv()
 
 JINA_BASE = "https://r.jina.ai/"
+# GitHub Actions 等のデータセンターIPからはキーなしだと 401 になるため、あればキーを付ける
+JINA_API_KEY = os.environ.get("JINA_API_KEY", "").strip()
+# Jina 自体が拒否したとみなし、ブラウザ取得に切り替えるステータス
+_JINA_FALLBACK_STATUSES = {401, 402, 403, 429}
 # 企業プロキシ環境など SSL 検証が通らない場合は .env で SSL_VERIFY=false を設定
 _SSL_VERIFY = os.environ.get("SSL_VERIFY", "true").lower() != "false"
 REQUEST_TIMEOUT = 30
@@ -108,6 +112,8 @@ def fetch_article(url: str) -> FetchedArticle | None:
         "Accept": "text/plain",
         "X-Return-Format": "markdown",
     }
+    if JINA_API_KEY:
+        headers["Authorization"] = f"Bearer {JINA_API_KEY}"
 
     for attempt in range(RETRY_LIMIT + 1):
         try:
@@ -147,7 +153,12 @@ def fetch_article(url: str) -> FetchedArticle | None:
             return article
 
         except httpx.HTTPStatusError as e:
-            print(f"[fetcher] HTTP {e.response.status_code}: {url}")
+            status = e.response.status_code
+            print(f"[fetcher] HTTP {status}: {url}")
+            if status in _JINA_FALLBACK_STATUSES:
+                # 認証・課金・レート制限で Jina に断られた場合はブラウザで直接取得する
+                print(f"[fetcher] Jina が拒否（{status}）、ブラウザ取得にフォールバック: {url}")
+                return _fetch_with_browser(url)
             return None
         except Exception as e:
             if attempt < RETRY_LIMIT:
