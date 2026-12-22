@@ -206,7 +206,21 @@ _GENERIC_REFERENCE_TITLE_PATTERNS = [
     re.compile(r'\bwonderkids?\s+to\s+watch\b', re.I),
     re.compile(r'-\s*latest news,\s*reaction', re.I),
     re.compile(r'news,\s*stats,\s*rumours', re.I),
+    # 一覧・アーカイブページ（例: "... | Page 10 | The Sun"、"Latest news, features & gossip from ..."）
+    re.compile(r'\|\s*page\s*\d+\b', re.I),
+    re.compile(r'\blatest (news|soccer transfer news|team news)\b', re.I),
+    re.compile(r'\btransfer news,\s*latest gossip\b', re.I),
+    re.compile(r'\btransfer talk takes a look\b', re.I),
+    re.compile(r'^\d{4}\s.+\btransfers\s*-\s*espn$', re.I),
 ]
+
+# 選手名抽出で拾われがちな、選手ではない単語（サーガ追跡対象から除外する）
+_SAGA_NON_PLAYER_WORDS = {
+    "gossip", "glazers", "glazer", "transfer", "transfers", "rumours", "rumors",
+    "news", "latest", "papers", "football", "deadline", "window", "january",
+    "summer", "ineos", "board", "owners", "fans",
+    "fixtures", "results", "espn", "bbc", "sky", "goal", "sun", "table", "preview", "report",
+}
 
 
 def is_commentary_title(title: str) -> bool:
@@ -773,6 +787,8 @@ def _auto_watchlist(
         player = extract_player_name(title)
         if not player or player in latest:
             continue
+        if player.lower() in _SAGA_NON_PLAYER_WORDS:
+            continue
         latest[player] = (title, created_at)
 
     candidates = []
@@ -921,6 +937,9 @@ def find_topics_transfers(config_path: str = "config.yaml") -> list[Topic]:
 
     if exclude_man_united:
         topics = [t for t in topics if not _is_man_united_related(t.title)]
+
+    # 一覧・アーカイブページ（"| Page 10" 等）は検索しても個別記事が取れないので除外
+    topics = [t for t in topics if _is_saga_news_article(t.title)]
 
     topics.sort(key=lambda t: t.score, reverse=True)
     seen: set[str] = set()
