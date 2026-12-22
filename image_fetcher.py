@@ -16,7 +16,10 @@ from dotenv import load_dotenv
 load_dotenv()
 
 _SSL_VERIFY = os.environ.get("SSL_VERIFY", "true").lower() != "false"
-_WK_UA = "premier-blog/1.0 (https://premier-blog.com; katoshin1978@gmail.com)"
+# Wikimedia の User-Agent ポリシー上、連絡先はサイトURLで足りる。
+# メールアドレスを添えたい場合は環境変数 WIKIMEDIA_CONTACT に設定する（コードに個人情報を書かない）
+_WK_CONTACT = os.environ.get("WIKIMEDIA_CONTACT", "").strip()
+_WK_UA = "premier-blog/1.0 (https://premier-blog.com" + (f"; {_WK_CONTACT}" if _WK_CONTACT else "") + ")"
 
 WIKIMEDIA_API = "https://commons.wikimedia.org/w/api.php"
 PEXELS_API = "https://api.pexels.com/v1/search"
@@ -577,7 +580,9 @@ def _search_wikimedia_landscape(
     if keywords:
         relevant = [
             c for c in candidates
-            if any(kw in c[2].get("title", "").lower().replace("_", " ") for kw in keywords)
+            # キーワードが語順どおり連続して含まれることを必須にする
+            # （"manchester" だけの一致でマンU記事にシティの本拠地写真、単語一致では "FC United of Manchester" が入った）
+            if " ".join(keywords) in re.sub(r"[^a-z0-9]+", " ", c[2].get("title", "").lower())
         ]
         if not relevant:
             print(f"[image_fetcher] 関連画像なし（キーワード不一致）: query='{query}' 候補{len(candidates)}件中0件が一致")
@@ -770,7 +775,10 @@ def fetch_image(topic: str, config_path: str = "config.yaml", primary_topic: str
                 photo_result = player_photo
                 print(f"[image_fetcher] Wikimedia選手写真をアイキャッチに使用: {player}")
     if not photo_result:
-        for query in queries:
+        # 汎用クエリ（末尾の "Premier League football match action"）は Wikimedia では使わない。
+        # 記事と無関係な特定選手の写真（例: Arsenal対マンUの記事に James Collins）が選ばれるため。
+        # 選手・チームが特定できない場合は、匿名の試合写真が出る Pexels に回す
+        for query in queries[:-1]:
             photo_result = _search_wikimedia_landscape(session, query)
             if photo_result:
                 break
@@ -783,7 +791,8 @@ def fetch_image(topic: str, config_path: str = "config.yaml", primary_topic: str
                 if photo_result:
                     break
     if not photo_result:
-        for fallback_q in ["Association football", "football stadium", "soccer match"]:
+        # 人物が写る汎用語（"Association football" 等）は避け、スタジアム写真に限定する
+        for fallback_q in ["football stadium", "soccer stadium"]:
             # 最終フォールバックは意図的に汎用クエリのため関連度チェックはスキップ
             photo_result = _search_wikimedia_landscape(session, fallback_q, require_relevance=False)
             if photo_result:
