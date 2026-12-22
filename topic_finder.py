@@ -38,6 +38,12 @@ _SECTION_PATTERNS = [
 
 _SECTION_TITLE_KEYWORDS = [
     "scores & fixtures", "scores & results", "live scores", "match centre",
+    # 英国向けのセール・グッズ販売記事（日本の読者に価値がなく、AdSense審査で低品質の例に挙げられた）
+    "christmas jumper", "black friday", "cyber monday", "% off", "discount code",
+    "promo code", "voucher", "kitbag", "where to buy", "how to buy", "on sale now",
+    "gift guide", "best deals", "price drop",
+    # 投票・告知だけの記事（記事化しても中身が薄い）
+    "vote for", "goal of the month", "how to watch", "tv channel", "live stream",
 ]
 
 # PLサッカー関連キーワード

@@ -433,8 +433,15 @@ def _update_league_table(standings_data: dict, wp_url: str) -> bool:
     if not total:
         return False
 
-    matchday = standings_data.get("season", {}).get("currentMatchday", "?")
-    matchweek_label = f"第{matchday}節終了"
+    # currentMatchday は「これから行う（進行中の）節」なので、そのまま「終了」と書くと
+    # ティッカーの「第15節 結果」と順位表の「第16節終了」が食い違う。実際の消化試合数の最頻値を使う
+    from collections import Counter
+    played = [e.get("playedGames", 0) for e in total.get("table", []) if e.get("playedGames")]
+    if played:
+        matchday = Counter(played).most_common(1)[0][0]
+    else:
+        matchday = standings_data.get("season", {}).get("currentMatchday", "?")
+    matchweek_label = f"第{matchday}節終了時点"
 
     rows = []
     for entry in total.get("table", []):

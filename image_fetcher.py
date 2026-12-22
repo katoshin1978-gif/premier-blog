@@ -752,32 +752,16 @@ def fetch_image(topic: str, config_path: str = "config.yaml", primary_topic: str
         queries.append(team_query)
     queries.append("Premier League football match action")
 
-    tavily_key = os.environ.get("TAVILY_API_KEY", "")
-
     def _pad_and_return(res: tuple[bytes, str, str]) -> tuple[bytes, str, str]:
         from image_converter import pad_to_landscape
         content, filename, attribution = res
         content = pad_to_landscape(content)
         return content, filename, attribution
 
-    # 写真取得（TheSportsDB → Tavily → Wikimedia → Pexels → 汎用Wikimedia）
+    # 写真取得（Wikimedia → Pexels → 汎用Wikimedia）
+    # TheSportsDB（ファン投稿の報道写真が多い）と Tavily 画像検索（報道サイトの写真をそのまま拾う）は
+    # 権利が不明確なため使わない（2026-12-22、AdSense審査対策）。ライセンスが明示された画像だけを使う。
     photo_result = None
-    # TheSportsDB: 選手名があれば選手サムネイルを最初に試す（無料APIで取得可能）
-    if player:
-        photo_result = _search_thesportsdb_player(session, player)
-    # TheSportsDB: チーム名があればファンアートも試す（有料APIで追加取得可能）
-    if not photo_result and team_query:
-        team_display = next((v for k, v in _TEAM_DISPLAY_NAMES.items() if k in tl), None)
-        if team_display:
-            photo_result = _search_thesportsdb_team(session, team_display)
-    # TheSportsDB: 選手もチームも特定できない汎用トピック → リーグ画像を優先使用
-    if not photo_result and not player and not team_query:
-        photo_result = _search_thesportsdb_league(session)
-    if not photo_result and tavily_key:
-        for query in queries:
-            photo_result = _search_tavily_images(session, tavily_key, query, landscape=True)
-            if photo_result:
-                break
     if not photo_result:
         # 選手名がある場合は縦長個人写真を先に試みる（幅ソートの横長検索より精度が高い）
         if player:
@@ -833,6 +817,11 @@ def fetch_image(topic: str, config_path: str = "config.yaml", primary_topic: str
 # 記事内選手画像（縦長・個人写真）
 # -----------------------------------------------------------------------
 
+def _strip_accents(text: str) -> str:
+    import unicodedata
+    return "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c))
+
+
 def _search_wikimedia_player(
     session: requests.Session, player_name: str, team: str = ""
 ) -> tuple[bytes, str, str] | None:
@@ -876,6 +865,11 @@ def _search_wikimedia_player(
                 continue
             # 横長すぎるもの（パノラマ等）は除外
             if h > 0 and w / h > 2.5:
+                continue
+            # 別人の写真を防ぐため、ファイル名に選手の姓が入っているものだけを候補にする
+            # （例: Hull対Tottenhamの記事で別クラブの「Kevin Andrade」の写真が選ばれていた）
+            surname = _strip_accents(player_name.split()[-1].lower())
+            if surname not in _strip_accents(tl):
                 continue
             fscore = _football_score(title, player_name, team)
             candidates.append((fscore, short, info, page))
@@ -950,25 +944,8 @@ def fetch_player_images(
             continue
         tried.add(key)
 
-        # TheSportsDB優先 → Wikimedia → Tavily
-        img = _search_thesportsdb_player(session, name)
-        if not img:
-            img = _search_wikimedia_player(session, name, team=team)
-        if not img:
-            tavily_key = os.environ.get("TAVILY_API_KEY", "")
-            if tavily_key:
-                override = _PLAYER_QUERY_OVERRIDES.get(name.lower())
-                if override:
-                    queries = [override]
-                else:
-                    queries = []
-                    if team:
-                        queries.append(f"{name} {team} footballer")
-                    queries += [f"{name} footballer", f"{name} football match"]
-                for q in queries:
-                    img = _search_tavily_images(session, tavily_key, q, landscape=False)
-                    if img:
-                        break
+        # Wikimedia のみ（ライセンス明示の画像だけ。TheSportsDB・Tavily は権利不明確のため不使用）
+        img = _search_wikimedia_player(session, name, team=team)
         if img:
             content, filename, attribution = img
             results.append((content, filename, attribution, name))
