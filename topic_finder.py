@@ -114,9 +114,44 @@ _WOMENS_FOOTBALL_RE = re.compile(
 _WOMENS_FOOTBALL_PATH = re.compile(r"/(women|womens|womens-football|femenino|feminin|frauen|femminile)(/|-|$)", re.I)
 
 
+# 「women」等の語を含まない見出し対策（例: "0-2: El Arsenal, otra víctima más del OL Lyonnes de Jonatan Giráldez"）。
+# 女子専門クラブ名・女子の主要選手/監督名。照合はアクセント記号を外した小文字で行う
+_WOMENS_ONLY_NAMES = [
+    # クラブ（女子専門）
+    "ol lyonnes", "lyonnes", "london city lionesses", "gotham fc", "portland thorns", "washington spirit",
+    "angel city", "orlando pride", "kansas city current", "san diego wave", "chicago stars",
+    "nc courage", "racing louisville", "seattle reign", "houston dash", "utah royals", "bay fc",
+    # 監督
+    "jonatan giraldez", "giraldez", "sonia bompastor", "bompastor", "sarina wiegman", "wiegman",
+    "renee slegers", "pere romeu", "marc skinner", "gareth taylor",
+    # 選手
+    "alexia putellas", "putellas", "aitana bonmati", "bonmati", "ona batlle", "salma paralluelo",
+    "caroline graham hansen", "ewa pajor", "ada hegerberg", "sam kerr", "alessia russo", "lauren james",
+    "beth mead", "leah williamson", "mary earps", "khadija shaw", "bunny shaw", "lucy bronze",
+    "keira walsh", "vivianne miedema", "chloe kelly", "mariona caldentey", "melchie dumornay",
+    "stina blackstenius", "frida maanum", "lauren hemp", "hannah hampton", "mayra ramirez",
+]
+
+
+def _strip_accents_lower(text: str) -> str:
+    return "".join(c for c in unicodedata.normalize("NFKD", text or "") if not unicodedata.combining(c)).lower()
+
+
 def is_womens_football(title: str, url: str | None = "") -> bool:
     """タイトルまたはURLから女子サッカーの話題かを判定する"""
-    return bool(_WOMENS_FOOTBALL_RE.search(title or "")) or bool(_WOMENS_FOOTBALL_PATH.search(url or ""))
+    if _WOMENS_FOOTBALL_RE.search(title or "") or _WOMENS_FOOTBALL_PATH.search(url or ""):
+        return True
+    t = _strip_accents_lower(title)
+    return any(re.search(rf"\b{re.escape(n)}\b", t) for n in _WOMENS_ONLY_NAMES)
+
+
+def is_womens_football_sources(texts: list[str], threshold: int = 3) -> bool:
+    """取得したソース本文群に女子サッカーの語が多く出るか（タイトル判定をすり抜けた場合の保険）"""
+    joined = " ".join(texts)
+    hits = len(_WOMENS_FOOTBALL_RE.findall(joined))
+    t = _strip_accents_lower(joined)
+    hits += sum(len(re.findall(rf"\b{re.escape(n)}\b", t)) for n in _WOMENS_ONLY_NAMES)
+    return hits >= threshold
 
 
 def exclude_womens_football(topics: list) -> list:

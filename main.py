@@ -35,6 +35,8 @@ from synthesizer import find_same_story, generate_article, generate_update_artic
 from topic_finder import (
     Topic,
     exclude_womens_football,
+    is_womens_football,
+    is_womens_football_sources,
     extract_player_name,
     is_commentary_title,
     find_topics,
@@ -381,6 +383,9 @@ def _find_valid_topic(
     """候補から記事収集に成功した最初のトピックを返す"""
     for candidate in candidate_topics:
         print(f"[main] トピック試行: {candidate.title}")
+        if is_womens_football(candidate.title, getattr(candidate, "url", "") or ""):
+            print("[main] 女子サッカーの話題のためスキップ（掲載対象外）")
+            continue
 
         _results = search_articles(candidate.title, CONFIG_PATH, context=context)
         _results = _with_topic_source(candidate, _results)
@@ -398,6 +403,11 @@ def _find_valid_topic(
                 continue
 
         _articles = fetch_articles([r.url for r in _results])
+
+        # タイトルで判定できなかった女子サッカーの話題を、ソース本文で弾く（例: 見出しが "OL Lyonnes" だけの記事）
+        if is_womens_football_sources([a.title + " " + a.content[:3000] for a in _articles], threshold=6):
+            print("[main] ソース本文が女子サッカー中心のためスキップ（掲載対象外）")
+            continue
 
         fetched_urls = {a.url for a in _articles}
         snippet_count = sum(
