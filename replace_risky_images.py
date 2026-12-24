@@ -39,7 +39,7 @@ AUTH = {
     ).decode(),
     "User-Agent": "premier-blog-maintenance/1.0",
 }
-LOG_PATH = f"log/replace_images_{datetime.now():%Y%m%d}.csv"
+LOG_PATH = "log/replace_images.csv"
 
 # キャプションがこれらに当たる画像は権利不明確として差し替える
 SAFE_CAPTION_MARKERS = ("Wikimedia", "Pexels", "Generated with", "Premier Blog Original", "Cartoon filter")
@@ -141,6 +141,7 @@ def main():
     ap.add_argument("--ids", default="")
     ap.add_argument("--limit", type=int, default=0)
     ap.add_argument("--force", action="store_true", help="--ids 指定時、安全な画像でもアイキャッチを取り直す")
+    ap.add_argument("--sleep", type=float, default=30, help="記事ごとの待ち秒数（Wikimedia 429・Pexels 200回/時 対策）")
     args = ap.parse_args()
 
     print("[replace] メディア一覧を取得中...")
@@ -202,7 +203,8 @@ def main():
                     new_fm, attr, rep, rem, topic[:120], result])
         log.flush()
         print(f"[replace] {n}/{len(targets)} id={pid} featured={new_fm or '-'} inline +{rep}/-{rem} {result} | {title[:40]}")
-        time.sleep(0.5)
+        # 画像が見つからない＝回数制限の可能性が高いので長めに待つ
+        time.sleep(args.sleep + (120 if result == "featured_not_found" else 0))
     log.close()
 
 

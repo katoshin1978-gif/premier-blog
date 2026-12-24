@@ -8,6 +8,7 @@ import os
 import random
 import re
 import sqlite3
+import time
 import requests
 import yaml
 from datetime import datetime, timedelta
@@ -380,13 +381,22 @@ def _wikimedia_get(session: requests.Session, params: dict) -> dict:
 
 
 def _download(session: requests.Session, url: str) -> bytes | None:
-    try:
-        r = session.get(url, headers={"User-Agent": _WK_UA}, timeout=30)
-        r.raise_for_status()
-        return r.content
-    except Exception as e:
-        print(f"[image_fetcher] ダウンロード失敗: {e}")
-        return None
+    # 原寸画像はWikimediaのbot制限（429）に当たりやすいため、呼び出し側で標準サイズのサムネイルURLを渡す。
+    # 429が返ったら Retry-After（なければ30秒）待って最大2回まで再試行する
+    for attempt in range(3):
+        try:
+            r = session.get(url, headers={"User-Agent": _WK_UA}, timeout=30)
+            if r.status_code == 429 and attempt < 2:
+                wait = int(r.headers.get("Retry-After", "30") or 30)
+                print(f"[image_fetcher] 429のため{wait}秒待機して再試行")
+                time.sleep(min(wait, 120))
+                continue
+            r.raise_for_status()
+            return r.content
+        except Exception as e:
+            print(f"[image_fetcher] ダウンロード失敗: {e}")
+            return None
+    return None
 
 
 def _make_filename(title: str) -> str:
@@ -556,6 +566,7 @@ def _search_wikimedia_landscape(
             "gsrsearch": query, "gsrnamespace": 6, "gsrlimit": 30,
             "prop": "imageinfo",
             "iiprop": "url|size|mime|extmetadata",
+            "iiurlwidth": 1280,
             "iiextmetadatafilter": "Artist|LicenseShortName",
             "format": "json",
         })
@@ -591,7 +602,8 @@ def _search_wikimedia_landscape(
 
     # 上位10件をシャッフルして順に試す（サイズ上限・ブロック・使用済みをチェック）
     candidates.sort(key=lambda x: x[0], reverse=True)
-    top = candidates[:10]
+    # 関連度チェックなしの汎用検索は候補を広く取る（上位10件だけだと使用済みで尽きる）
+    top = candidates[:10] if require_relevance else candidates[:30]
     random.shuffle(top)
     _get_db()  # 初回呼び出しでDBとメモリキャッシュを初期化
     for _, info, page in top:
@@ -603,7 +615,7 @@ def _search_wikimedia_landscape(
         if _is_image_used(filename):
             print(f"[image_fetcher] スキップ（使用済み）: {filename}")
             continue
-        content = _download(session, info["url"])
+        content = _download(session, info.get("thumburl") or info["url"])
         if not content:
             continue
         if len(content) > MAX_IMAGE_BYTES:
@@ -624,7 +636,7 @@ def _search_pexels(
         resp = session.get(
             PEXELS_API,
             headers={"Authorization": api_key},
-            params={"query": query, "per_page": 15, "orientation": "landscape"},
+            params={"query": query, "per_page": 80, "orientation": "landscape"},  # 使用済みで枯渇しないよう上限まで取る
             timeout=15,
         )
         resp.raise_for_status()
@@ -785,14 +797,16 @@ def fetch_image(topic: str, config_path: str = "config.yaml", primary_topic: str
     if not photo_result:
         pexels_key = os.environ.get("PEXELS_API_KEY", "")
         if pexels_key:
-            pexels_queries = queries + ["soccer football stadium", "football match crowd"]
+            # 汎用写真は使用済みで枯れやすいため、人物の特定できない汎用クエリを多めに用意する
+            pexels_queries = queries + ["soccer football stadium", "football match crowd", "soccer pitch",
+                                        "soccer ball grass", "soccer goal net", "stadium seats", "football fans"]
             for pq in pexels_queries:
                 photo_result = _search_pexels(session, pexels_key, pq)
                 if photo_result:
                     break
     if not photo_result:
         # 人物が写る汎用語（"Association football" 等）は避け、スタジアム写真に限定する
-        for fallback_q in ["football stadium", "soccer stadium"]:
+        for fallback_q in ["football stadium", "soccer stadium", "football ground", "football pitch"]:
             # 最終フォールバックは意図的に汎用クエリのため関連度チェックはスキップ
             photo_result = _search_wikimedia_landscape(session, fallback_q, require_relevance=False)
             if photo_result:
@@ -851,6 +865,7 @@ def _search_wikimedia_player(
                 "gsrsearch": query, "gsrnamespace": 6, "gsrlimit": 20,
                 "prop": "imageinfo",
                 "iiprop": "url|size|mime|extmetadata",
+                "iiurlwidth": 1280,
                 "iiextmetadatafilter": "Artist|LicenseShortName",
                 "format": "json",
             })
@@ -906,7 +921,7 @@ def _search_wikimedia_player(
             if _is_image_used(filename):
                 print(f"[image_fetcher] 選手写真スキップ（使用済み）: {filename}")
                 continue
-            content = _download(session, info["url"])
+            content = _download(session, info.get("thumburl") or info["url"])
             if not content:
                 continue
             if len(content) > MAX_IMAGE_BYTES:
